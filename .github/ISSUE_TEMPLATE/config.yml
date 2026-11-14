@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Usage guide
+    url: https://github.com/git-ishaan/neverread/blob/main/docs/guide.md
+    about: Commands, the read rule, configuration and troubleshooting

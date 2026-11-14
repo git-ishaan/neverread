@@ -1,0 +1,18 @@
+name: Missing or wrong agent identity
+description: An agent's commits aren't detected, or a person's commits are
+labels: [agents]
+body:
+  - type: input
+    id: agent
+    attributes:
+      label: Agent and version
+      placeholder: Windsurf 2.3
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: A public commit that shows the marker
+      placeholder: https://github.com/owner/repo/commit/…
+    validations:
+      required: true
