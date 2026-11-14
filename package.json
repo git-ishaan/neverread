@@ -1,0 +1,31 @@
+{
+  "name": "neverread",
+  "version": "0.1.0",
+  "description": "Map the code no human ever reviewed: agent-written lines merged without meaningful review, ranked into a reading list.",
+  "keywords": ["code review", "coding agents", "ai code", "git blame", "github", "risk", "audit"],
+  "license": "MIT",
+  "author": "git-ishaan",
+  "type": "module",
+  "bin": { "neverread": "dist/src/bin.js" },
+  "exports": { ".": "./dist/src/index.js" },
+  "types": "./dist/src/index.d.ts",
+  "files": ["dist/src", "data", "schema"],
+  "engines": { "node": ">=22.18" },
+  "repository": { "type": "git", "url": "git+https://github.com/git-ishaan/neverread.git" },
+  "homepage": "https://github.com/git-ishaan/neverread#readme",
+  "bugs": { "url": "https://github.com/git-ishaan/neverread/issues" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test \"dist/test/*.test.js\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepare": "npm run build"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "ajv": "8.20.0",
+    "typescript": "7.0.2"
+  }
+}
