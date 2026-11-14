@@ -1,0 +1,26 @@
+{
+  "$comment": "Known coding-agent identities. A commit matching any marker is agent-written. Contributor-editable: add the exact trailer or account your agent leaves, with a public example commit in the pull request. 'verified' means checked against real public commits (2026-11-14).",
+  "trailers": [
+    { "agent": "Claude Code", "pattern": "^Co-authored-by:\\s*Claude\\b.*<noreply@anthropic\\.com>", "verified": true },
+    { "agent": "Claude Code", "pattern": "Generated with \\[?Claude Code", "verified": true },
+    { "agent": "Cursor", "pattern": "^Co-authored-by:\\s*Cursor(?: Agent)?\\s*<cursoragent@cursor\\.com>", "verified": true },
+    { "agent": "GitHub Copilot", "pattern": "^Co-authored-by:\\s*copilot-swe-agent\\[bot\\]", "verified": true },
+    { "agent": "GitHub Copilot", "pattern": "^Co-authored-by:\\s*Copilot\\s*<[^>]*Copilot@users\\.noreply\\.github\\.com>", "verified": false },
+    { "agent": "OpenAI Codex", "pattern": "^Co-authored-by:\\s*(?:openai-)?codex\\b", "verified": false },
+    { "agent": "OpenAI Codex", "pattern": "^Co-authored-by:\\s*chatgpt-codex-connector\\[bot\\]", "verified": false },
+    { "agent": "Devin", "pattern": "^Co-authored-by:\\s*devin-ai-integration\\[bot\\]", "verified": false },
+    { "agent": "Google Jules", "pattern": "^Co-authored-by:\\s*google-labs-jules\\[bot\\]", "verified": false },
+    { "agent": "Gemini", "pattern": "^Co-authored-by:\\s*Gemini\\b", "verified": false },
+    { "agent": "Amp", "pattern": "^Co-authored-by:\\s*Amp\\s*<amp@ampcode\\.com>", "verified": false },
+    { "agent": "Aider", "pattern": "^Co-authored-by:\\s*aider\\b.*<noreply@aider\\.chat>", "verified": false },
+    { "agent": "Aider", "pattern": "^aider: ", "verified": false }
+  ],
+  "authors": [
+    { "agent": "GitHub Copilot", "pattern": "^(?:copilot-swe-agent\\[bot\\]|Copilot)$|Copilot@users\\.noreply\\.github\\.com", "verified": true },
+    { "agent": "Devin", "pattern": "devin-ai-integration\\[bot\\]", "verified": false },
+    { "agent": "Google Jules", "pattern": "google-labs-jules\\[bot\\]", "verified": false },
+    { "agent": "OpenAI Codex", "pattern": "chatgpt-codex-connector\\[bot\\]", "verified": false },
+    { "agent": "Claude", "pattern": "^claude\\[bot\\]$", "verified": false }
+  ],
+  "reviewBots": ["coderabbitai", "coderabbitai[bot]", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]", "Copilot", "cursor", "cursor[bot]", "greptile-apps", "greptile-apps[bot]", "sourcery-ai", "sourcery-ai[bot]", "codeant-ai", "codeant-ai[bot]", "qodo-merge-pro", "qodo-merge-pro[bot]", "ellipsis-dev", "ellipsis-dev[bot]", "gemini-code-assist", "gemini-code-assist[bot]", "claude", "claude[bot]", "chatgpt-codex-connector", "chatgpt-codex-connector[bot]", "github-actions", "github-actions[bot]", "dependabot", "dependabot[bot]", "renovate", "renovate[bot]"]
+}
