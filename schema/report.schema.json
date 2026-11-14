@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/git-ishaan/neverread/blob/main/schema/report.schema.json",
+  "title": "neverread report",
+  "description": "Output of neverread --json: agent-written lines and whether a person reviewed them.",
+  "type": "object",
+  "required": ["version", "repo", "head", "mode", "partial", "totals", "share", "files", "prs", "directPushes", "queue", "notes", "durationMs"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "type": "string" },
+    "repo": { "type": ["string", "null"], "description": "owner/name of the GitHub remote" },
+    "head": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "mode": { "enum": ["online", "offline"] },
+    "partial": { "type": "boolean", "description": "Review evidence wasn't checked for every pull request; unread is a lower bound" },
+    "totals": {
+      "type": "object",
+      "required": ["lines", "agentLines", "unreadLines", "unknownLines", "readLines", "ackedLines"],
+      "additionalProperties": false,
+      "properties": {
+        "lines": { "type": "integer", "minimum": 0 },
+        "agentLines": { "type": "integer", "minimum": 0 },
+        "unreadLines": { "type": "integer", "minimum": 0 },
+        "unknownLines": { "type": "integer", "minimum": 0 },
+        "readLines": { "type": "integer", "minimum": 0 },
+        "ackedLines": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "share": {
+      "type": "object",
+      "required": ["unread", "agent", "agentRead", "unknown"],
+      "additionalProperties": false,
+      "properties": {
+        "unread": { "type": "number", "minimum": 0, "maximum": 1 },
+        "agent": { "type": "number", "minimum": 0, "maximum": 1 },
+        "agentRead": { "type": "number", "minimum": 0, "maximum": 1 },
+        "unknown": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "lines", "agentLines", "unreadLines", "unknownLines", "readLines", "ackedLines", "sensitive", "churn", "risk", "reason", "prs"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string" },
+          "lines": { "type": "integer", "minimum": 0 },
+          "agentLines": { "type": "integer", "minimum": 0 },
+          "unreadLines": { "type": "integer", "minimum": 0 },
+          "unknownLines": { "type": "integer", "minimum": 0 },
+          "readLines": { "type": "integer", "minimum": 0 },
+          "ackedLines": { "type": "integer", "minimum": 0 },
+          "sensitive": { "type": ["string", "null"] },
+          "churn": { "type": "integer", "minimum": 0 },
+          "risk": { "type": "integer", "minimum": 0 },
+          "reason": { "type": ["string", "null"] },
+          "prs": { "type": "array", "items": { "type": "integer" } }
+        }
+      }
+    },
+    "prs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["number", "title", "url", "status", "rule", "changedLines", "humanReviews", "botReviewers", "approvalAfterSeconds", "mergedAt"],
+        "additionalProperties": false,
+        "properties": {
+          "number": { "type": "integer" },
+          "title": { "type": "string" },
+          "url": { "type": "string" },
+          "status": { "enum": ["read", "unread", "unknown"] },
+          "rule": { "type": "string", "description": "The rule that decided read or unread" },
+          "changedLines": { "type": "integer", "minimum": 0 },
+          "humanReviews": { "type": "integer", "minimum": 0 },
+          "botReviewers": { "type": "array", "items": { "type": "string" } },
+          "approvalAfterSeconds": { "type": ["integer", "null"] },
+          "mergedAt": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "directPushes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["sha", "subject", "agentLines"],
+        "additionalProperties": false,
+        "properties": { "sha": { "type": "string" }, "subject": { "type": "string" }, "agentLines": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "queue": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "unreadLines", "minutes", "reason", "sensitive"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string" },
+          "unreadLines": { "type": "integer", "minimum": 0 },
+          "minutes": { "type": "integer", "minimum": 1 },
+          "reason": { "type": "string" },
+          "sensitive": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "notes": { "type": "array", "items": { "type": "string" } },
+    "durationMs": { "type": "integer", "minimum": 0 }
+  }
+}
