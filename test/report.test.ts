@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { DEFAULTS } from "../src/config.js";
 import type { RawPull } from "../src/github.js";
 import type { Report } from "../src/model.js";
-import { badge, card, html, readingTime, renderTrend } from "../src/report.js";
+import { badge, card, html, readingTime, renderTrend, TREEMAP } from "../src/report.js";
 import { evaluate, requiredDwell } from "../src/review.js";
 
 const report: Report = {
@@ -39,6 +39,16 @@ describe("HTML report (A6)", () => {
     assert.match(page, /<tr id="f-src-auth-session\.ts"><td><code>src\/auth\/session\.ts<\/code><\/td><td>412<\/td>/);
     assert.match(page, /<th scope="col"><button type="button" data-k="3">Unread<\/button><\/th>/);
     assert.ok(page.includes("src/a&lt;b&gt;.ts") && !page.includes("src/a<b>.ts"), "file names are escaped");
+  });
+});
+
+describe("treemap colors", () => {
+  it("uses the color-blind-safe palette, a hatch for unknown, and readable label ink", () => {
+    const page = html(report);
+    for (const c of Object.values(TREEMAP)) assert.ok(page.includes(c), c);
+    assert.ok(!/#f85149|#db6d28|#2ea043/.test(page), "the old red/orange/green fills are gone");
+    assert.match(page, /<pattern id="unknown"/);
+    assert.match(page, /class="cell" fill="#(0d1117|f0f6fc)"/);
   });
 });
 

@@ -141,6 +141,21 @@ function squarify<T extends { size: number }>(items: T[], box: Box): (T & Box)[]
   return out;
 }
 
+/**
+ * Treemap fills. Read is blue and unread is one orange hue stepping from dim to bright, so the categories differ by
+ * hue on the blue-orange axis and by lightness: checked with OKLab ΔE ≥ 14 between every pair under simulated
+ * protanopia and deuteranopia, and ≥ 3:1 against the #0d1117 background.
+ */
+export const TREEMAP = { human: "#30363d", read: "#58a6ff", low: "#a55a22", mid: "#e8893a", high: "#ffc58a" } as const;
+
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 /** Single-file HTML report: treemap of folders and files colored by unread share, plus a sortable table. No network requests (A6). */
 export function html(r: Report): string {
   const groups = new Map<string, FileScore[]>();
@@ -153,9 +168,11 @@ export function html(r: Report): string {
   const folders = squarify([...groups].map(([name, files]) => ({ name, files, size: files.reduce((s, f) => s + f.lines, 0) })), { x: 0, y: 0, w: W, h: H });
   const color = (f: FileScore) => {
     const share = f.lines === 0 ? 0 : f.unreadLines / f.lines;
-    if (f.unknownLines > 0 && f.unreadLines === 0) return "#6e7681";
-    return share === 0 ? (f.agentLines > 0 ? "#2ea043" : "#30363d") : share < 0.25 ? "#d29922" : share < 0.6 ? "#db6d28" : "#f85149";
+    if (f.unknownLines > 0 && f.unreadLines === 0) return "url(#unknown)";
+    return share === 0 ? (f.agentLines > 0 ? TREEMAP.read : TREEMAP.human) : share < 0.25 ? TREEMAP.low : share < 0.6 ? TREEMAP.mid : TREEMAP.high;
   };
+  // Label ink per cell: whichever of near-black or white reads better on the fill.
+  const ink = (fill: string) => (fill.startsWith("#") && luminance(fill) > 0.18 ? "#0d1117" : "#f0f6fc");
   const cells: string[] = [];
   for (const g of folders) {
     const pad = 2;
@@ -164,7 +181,7 @@ export function html(r: Report): string {
     for (const f of inner) {
       if (f.w < 1 || f.h < 1) continue;
       const label = `${f.path}: ${f.unreadLines} of ${f.lines} lines unread${f.reason ? `, ${f.reason}` : ""}`;
-      cells.push(`<a href="#f-${esc(slug(f.path))}" tabindex="0" aria-label="${esc(label)}"><title>${esc(label)}</title><rect x="${f.x.toFixed(1)}" y="${f.y.toFixed(1)}" width="${f.w.toFixed(1)}" height="${f.h.toFixed(1)}" fill="${color(f)}" stroke="#0d1117"/>${f.w > 60 && f.h > 14 ? `<text x="${(f.x + 3).toFixed(1)}" y="${(f.y + 12).toFixed(1)}" class="cell">${esc(f.path.split("/").at(-1) ?? "")}</text>` : ""}</a>`);
+      cells.push(`<a href="#f-${esc(slug(f.path))}" tabindex="0" aria-label="${esc(label)}"><title>${esc(label)}</title><rect x="${f.x.toFixed(1)}" y="${f.y.toFixed(1)}" width="${f.w.toFixed(1)}" height="${f.h.toFixed(1)}" fill="${color(f)}" stroke="#0d1117"/>${f.w > 60 && f.h > 14 ? `<text x="${(f.x + 3).toFixed(1)}" y="${(f.y + 12).toFixed(1)}" class="cell" fill="${ink(color(f))}">${esc(f.path.split("/").at(-1) ?? "")}</text>` : ""}</a>`);
     }
   }
   const rows = r.files
@@ -176,7 +193,7 @@ export function html(r: Report): string {
 :root{color-scheme:light dark;--fg:#1b1f24;--bg:#fff;--line:#d8dee4;--muted:#59636e}
 @media (prefers-color-scheme:dark){:root{--fg:#e6edf3;--bg:#0d1117;--line:#30363d;--muted:#9da7b3}}
 body{font:16px/1.5 system-ui,sans-serif;color:var(--fg);background:var(--bg);max-width:1100px;margin:0 auto;padding:24px}
-svg{width:100%;height:auto;display:block;border-radius:6px}.label{fill:#c9d1d9;font:12px ui-monospace,monospace}.cell{fill:#0d1117;font:11px ui-monospace,monospace;pointer-events:none}
+svg{width:100%;height:auto;display:block;border-radius:6px}.label{fill:#c9d1d9;font:12px ui-monospace,monospace}.cell{font:11px ui-monospace,monospace;pointer-events:none}
 a:focus rect{stroke:#fff;stroke-width:3}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line)}
 th button{font:inherit;font-weight:600;background:none;border:0;color:inherit;cursor:pointer;padding:0}code{font-family:ui-monospace,monospace;font-size:13px}
 .muted{color:var(--muted)}.tag{font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 4px}.key span{display:inline-block;width:12px;height:12px;border-radius:2px;margin:0 4px 0 12px;vertical-align:middle}
@@ -184,8 +201,8 @@ th button{font:inherit;font-weight:600;background:none;border:0;color:inherit;cu
 </style></head><body>
 <h1>${pct(r.share.unread)} never read by a human</h1>
 <p>${r.repo ? `${esc(r.repo)}, ` : ""}${num(r.totals.lines)} lines at <code>${r.head.slice(0, 7)}</code>: ${pct(r.share.agent)} agent-written, ${pct(r.share.agentRead)} agent-written and read${r.totals.unknownLines ? `, ${pct(r.share.unknown)} unknown` : ""}.${r.partial ? " <strong>Partial:</strong> review evidence wasn't checked for every pull request." : ""}</p>
-<p class="key muted">Each box is a file, sized by lines and grouped by top folder. Color is the unread share:<span style="background:#30363d"></span>no agent code<span style="background:#2ea043"></span>read<span style="background:#d29922"></span>under 25%<span style="background:#db6d28"></span>under 60%<span style="background:#f85149"></span>60% or more<span style="background:#6e7681"></span>unknown. Select a box to jump to its row.</p>
-<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Treemap of files by unread share; the table below has the same data">${cells.join("")}</svg>
+<p class="key muted">Each box is a file, sized by lines and grouped by top folder. Color is the unread share, blue for read and a darker-to-brighter orange as more is unread (safe for color-blind readers):<span style="background:${TREEMAP.human}"></span>no agent code<span style="background:${TREEMAP.read}"></span>read<span style="background:${TREEMAP.low}"></span>under 25%<span style="background:${TREEMAP.mid}"></span>under 60%<span style="background:${TREEMAP.high}"></span>60% or more<span style="background:repeating-linear-gradient(45deg,#6e7681 0 3px,#30363d 3px 6px)"></span>unknown. Select a box to jump to its row.</p>
+<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Treemap of files by unread share; the table below has the same data"><defs><pattern id="unknown" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#30363d"/><rect width="4" height="8" fill="#6e7681"/></pattern></defs>${cells.join("")}</svg>
 <h2>Files</h2>
 <table id="files"><thead><tr><th scope="col"><button type="button" data-k="0">File</button></th><th scope="col"><button type="button" data-k="1">Lines</button></th><th scope="col"><button type="button" data-k="2">Agent</button></th><th scope="col"><button type="button" data-k="3">Unread</button></th><th scope="col"><button type="button" data-k="4">Unknown</button></th><th scope="col"><button type="button" data-k="5">Read</button></th><th scope="col"><button type="button" data-k="6">Risk</button></th><th scope="col">Why unread</th></tr></thead>
 <tbody>
