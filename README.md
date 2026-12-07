@@ -38,7 +38,9 @@ GITHUB_TOKEN=… neverread
 - **Why each file is unread:** "direct push to main", "approved after 10s (needs 2m)", "reviewed by bots only", "merged without review".
 - **A ranked read queue** with reading time. Sensitive paths (auth, payments, crypto, migrations, infrastructure, permissions) and recently changed files come first.
 - **`neverread ack <file>`** records that you read a file, in a committed file, so the score improves as the team reads.
-- **A 12-week trend**, a single-file HTML treemap, and a share card that hides the repository name by default.
+- **A 12-week trend**, a single-file HTML treemap (colors safe for color-blind readers), and a share card that hides the repository name by default.
+- **A pre-merge warning:** `neverread pr` comments on a pull request that adds agent-written code to sensitive paths before a person has read it, updates that one comment once someone has, and with `--fail` works as a required check.
+- **CODEOWNERS strict mode** (`--codeowners`): on files with owners, only a review by one of them counts as read.
 
 ## What counts as "read"
 
@@ -48,6 +50,8 @@ A pull request counts as read when a person (a GitHub user that isn't a known re
 - requested changes;
 - approved at least 60 seconds per 100 changed lines after it was ready for review (2 minutes minimum);
 - added commits to it by hand.
+
+In **CODEOWNERS strict mode** (`--codeowners` or `codeowners: true`), a file that has owners in `CODEOWNERS` is read only when one of those people did the reviewing. Team owners count through the members you list under `teams`, since neverread doesn't fetch team membership.
 
 Reviews by AI review bots (CodeRabbit, Copilot code review, Cursor Bugbot and others) are listed but never count as human. Every threshold and the bot list can be changed in `.neverread.yml`. `--details` shows the rule that decided each pull request.
 
@@ -77,9 +81,41 @@ bots: [our-review-bot]          # also treated as bots, on top of the built-in l
 sensitive: ["src/ledger/**"]    # also weighted as sensitive
 ignore: ["fixtures/**"]         # also skipped (or use .neverreadignore)
 readingSpeed: 200               # lines per 10 minutes, for the read queue
+codeowners: true                # CODEOWNERS strict mode
+teams:                          # members of team owners in CODEOWNERS
+  "@acme/security": [alice, bob]
 ```
 
-Flags: `--details`, `--json`, `--html`, `--card`, `--show-repo`, `--badge`, `--out-dir`, `--offline`, `--refresh`, `--plain`. Commands: `queue`, `ack <file…>`, `trend [--weeks n]`. Everything is in the [usage guide](docs/guide.md).
+Flags: `--details`, `--json`, `--html`, `--card`, `--show-repo`, `--badge`, `--out-dir`, `--offline`, `--refresh`, `--codeowners`, `--plain`. Commands: `queue`, `ack <file…>`, `trend [--weeks n]`, `pr`. Everything is in the [usage guide](docs/guide.md).
+
+## Pre-merge warning
+
+Add this workflow and neverread comments on pull requests that add agent-written code to sensitive paths (auth, payments, migrations, infrastructure and the rest of the list, plus your `sensitive` globs) until a person has read it. The comment is edited in place, never repeated, and says what would count as a read. `--fail` turns it into a check you can require.
+
+```yaml
+# .github/workflows/neverread-pr.yml
+on:
+  pull_request:
+  pull_request_review:
+    types: [submitted]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  neverread:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npx neverread pr --comment --fail
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+```
+
 
 ## How it works
 

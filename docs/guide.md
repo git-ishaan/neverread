@@ -25,6 +25,7 @@ Without a token neverread still runs, offline: direct pushes and agent trailers 
 | `neverread queue` | The 10 riskiest unread files with estimated reading time |
 | `neverread ack <file…>` | Records that you read these files as of HEAD, in `.neverread/reads.json`, with your git name and email. Commit the file so it counts for everyone |
 | `neverread trend` | Unread share at the end of each of the last 12 weeks (`--weeks n`, up to 104) |
+| `neverread pr` | Pre-merge check for a pull request: agent-written lines its commits add to sensitive paths, and whether a person has read them yet. See [Pre-merge warning](#pre-merge-warning) |
 
 | Flag | Effect |
 |---|---|
@@ -36,10 +37,16 @@ Without a token neverread still runs, offline: direct pushes and agent trailers 
 | `--out-dir <dir>` | Where those files go (default: current folder) |
 | `--offline` | Don't contact GitHub |
 | `--refresh` | Ignore cached GitHub answers for this repository |
+| `--codeowners` | CODEOWNERS strict mode: on files with owners, only an owner's review counts (same as `codeowners: true`) |
+| `--comment` | With `pr`: post or update neverread's one comment on the pull request (needs `pull-requests: write`) |
+| `--fail` | With `pr`: exit 1 while sensitive agent code is unread |
+| `--pr <n>` / `--base <ref>` | With `pr`: the pull request and the branch it merges into. In GitHub Actions both come from the event |
 | `--plain` / `--no-color` | No color or block characters / no color (`NO_COLOR` works too) |
 | `-h`, `--help` / `-v`, `--version` | |
 
-Exit codes: `0` done, `2` usage or runtime error.
+Exit codes: `0` done, `1` `neverread pr --fail` found unread agent code on sensitive paths, `2` usage or runtime error.
+
+Runs after the first reuse earlier blame: only files a new commit touched are blamed again, so a run after a few commits takes a fraction of a full one.
 
 ### Reading the report
 
@@ -75,6 +82,12 @@ A person is a GitHub `User` account that isn't in the built-in review-bot list (
 | `sensitive` | `[]` | More sensitive paths (globs) |
 | `ignore` | `[]` | More ignored paths (globs) |
 | `readingSpeed` | 200 | Lines read per 10 minutes, for the queue |
+| `codeowners` | `false` | CODEOWNERS strict mode (also `--codeowners`) |
+| `teams` | `{}` | Members of `@org/team` owners, e.g. `"@acme/security": [alice, bob]`. Team membership isn't fetched, so team owners only count through this list |
+
+### CODEOWNERS strict mode
+
+neverread reads `CODEOWNERS` from `.github/`, the root or `docs/` at the analyzed commit, with GitHub's rules: the last matching line wins, and a line with no owners means the path has none. A pull request that counts as read still leaves a file unread unless one of the people who read it owns that file; the reason says "read, but not by a code owner (@owners)". Files with no owners use the normal rule. `--json` lists each pull request's `readers`. Email owners can't be matched to a GitHub login and never count.
 
 Unknown keys and wrong types are errors, so a typo can't silently change nothing.
 
@@ -109,6 +122,39 @@ jobs:
 ```
 
 `fetch-depth: 0` is required: blame needs the full history.
+
+### Pre-merge warning
+
+`neverread pr` looks at one pull request: the commits between its base and head, the sensitive files they change, and, through `git blame` at the head, how many lines in those files its agent-written commits wrote. It then reads the pull request's reviews fresh from GitHub (never from the cache) and applies the same read rule as the report, plus CODEOWNERS strict mode when it's on.
+
+```yaml
+# .github/workflows/neverread-pr.yml
+on:
+  pull_request:
+  pull_request_review:
+    types: [submitted]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  neverread:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npx neverread pr --comment --fail
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+```
+
+- **The comment** is created only when there's something to warn about, edited in place on every run, and switched to "reviewed" once a person has read the code. It names files and line counts, never reviewers.
+- **`pull_request_review`** re-runs the check when someone submits a review, so the comment clears without a new push.
+- **Forks:** pull requests from forks get a read-only token, so `--comment` can't post there; the check still runs and prints its result.
+- **Locally:** `neverread pr --base main` (add `--pr 12` and `GITHUB_TOKEN` to check reviews too).
 
 ## 6. Troubleshooting
 

@@ -43,6 +43,15 @@ test -s neverread-report.html && test -s neverread-card.svg && test -s neverread
 neverread trend --plain
 neverread ack src/auth/session.ts
 neverread --json | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); if (r.totals.unreadLines !== 0) process.exit(1)'
+printf '* @lead\n' > CODEOWNERS
+git add -A && git commit -qm "Add owners"
+neverread --codeowners --json > /dev/null
+git checkout -q -b feature
+printf 'export function logout() {\n  return true;\n}\n' >> src/auth/session.ts
+git add -A && git commit -qm "Add logout" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+neverread pr --base main | grep -q "UNREAD  src/auth/session.ts"
+expect_exit 1 neverread pr --base main --fail
+git checkout -q main
 expect_exit 2 neverread ack nope.ts
 expect_exit 2 neverread dance
 echo "examples: ok"
