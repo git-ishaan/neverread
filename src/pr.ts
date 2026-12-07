@@ -106,6 +106,8 @@ export async function checkPullRequest(opts: PrOptions): Promise<PrResult> {
         const raw = (await ctx.gh.pulls([number])).get(number);
         if (raw) {
           evidence = evaluate(raw, cfg);
+          // The report only sees merged pull requests; this one is still open.
+          if (raw.mergedAt === null && evidence.rule === "merged without review") evidence = { ...evidence, rule: "no review yet" };
           needed = requiredDwell(raw.additions + raw.deletions, cfg);
         } else ctx.notes.push(`Pull request #${number} wasn't found on GitHub.`);
       } catch (err) {

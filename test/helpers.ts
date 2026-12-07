@@ -53,6 +53,8 @@ export const lines = (prefix: string, n: number) => Array.from({ length: n }, (_
 
 export interface FakePull {
   number: number;
+  /** null for an open pull request; merged on 2026-01-02 when omitted. */
+  mergedAt?: string | null;
   author?: string;
   additions: number;
   createdAt?: string;
@@ -117,7 +119,7 @@ export async function fakeGraphQL(): Promise<FakeGraphQL> {
               number: p.number,
               title: `PR ${p.number}`,
               url: `https://github.com/acme/api/pull/${p.number}`,
-              mergedAt: "2026-01-02T00:00:00Z",
+              mergedAt: p.mergedAt === undefined ? "2026-01-02T00:00:00Z" : p.mergedAt,
               createdAt: p.createdAt ?? "2026-01-01T10:00:00Z",
               additions: p.additions,
               deletions: 0,

@@ -50,6 +50,22 @@ describe("neverread pr (pre-merge warning)", () => {
     }
   });
 
+  it("says an open pull request has no review yet, not that it merged without one", async () => {
+    const api = await fakeGraphQL();
+    try {
+      const repo = prRepo();
+      api.pulls.set(10, { number: 10, additions: 15, mergedAt: null });
+      const env = { GITHUB_TOKEN: "t", GITHUB_GRAPHQL_URL: api.url, GITHUB_API_URL: api.restUrl, NEVERREAD_CACHE: ":memory:" };
+      const r = await run(["pr", "--pr", "10", "--base", "main", "--json"], repo.dir, env);
+      const out = JSON.parse(r.stdout) as { rule: string; markdown: string };
+      assert.equal(out.rule, "no review yet");
+      assert.match(out.markdown, /no person has read it yet: no review yet/);
+      assert.doesNotMatch(out.markdown, /merged/);
+    } finally {
+      await api.close();
+    }
+  });
+
   it("posts nothing when there's nothing to warn about", async () => {
     const api = await fakeGraphQL();
     try {
