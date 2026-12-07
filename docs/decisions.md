@@ -19,3 +19,4 @@ One line each: decision — reason — date.
 - The card hides the repository name unless --show-repo; the default view never names reviewers — PRD constraints (A7, "never label individual people") — 2026-11-14
 - Phase 0 runs in CI on a pinned public repository with the workflow token, and the docs report correctness and timing, not that repository's score — reproducible without a personal token; the PRD's ethics: no unread scores for other organizations' repositories without consent — 2026-11-14
 - Phase 3 (F12 slopfix sub-score, F13 GitHub App, GitLab/Bitbucket, org dashboard) not built — the PRD marks it "Later" — 2026-11-14
+- The phase0 job is removed from CI and the script no longer prints the score — CI logs are public once the repo is, and they would publish another project's unread score, which the PRD's ethics forbid; the Phase 0 results are recorded in docs/phase0.md — 2026-12-08

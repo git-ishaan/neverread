@@ -1,6 +1,6 @@
 # Phase 0 spike: blame → commit → pull request → reviews on a real repository
 
-Exit criterion from the PRD: correct on 20 hand-checked lines. Run on 2026-11-14 by the `phase0` CI job (`scripts/phase0.mjs`), on a public repository pinned to one commit, with the workflow's read-only token. Per the PRD's ethics, this report covers correctness and speed, not that repository's unread score.
+Exit criterion from the PRD: correct on 20 hand-checked lines. Run on 2026-11-14 by a one-off CI job (since removed; rerun locally with `scripts/phase0.mjs`), on a public repository pinned to one commit, with the workflow's read-only token. Per the PRD's ethics, this report covers correctness and speed, not that repository's unread score.
 
 **The repository:** 46,804 analyzed lines, 857 commits (307 with a Claude Code trailer), 137 merged pull requests behind agent-written lines, squash merges.
 

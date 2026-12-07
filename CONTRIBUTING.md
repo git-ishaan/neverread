@@ -16,7 +16,7 @@ cd neverread
 npm install                 # installs and builds
 npm test                    # builds, then runs the suite (a fake GitHub GraphQL server, no network)
 bash scripts/examples.sh    # runs every documented command offline
-GITHUB_TOKEN=… node scripts/phase0.mjs   # the real-repository check (CI runs it)
+GITHUB_TOKEN=… node scripts/phase0.mjs   # the real-repository check (local only, prints no score)
 ```
 
 ## Project layout

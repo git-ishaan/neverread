@@ -1,5 +1,6 @@
 // Phase 0 check on a real repository: blame → commit → pull request → review evidence, for 20 sampled lines.
 // Prints each line's commit, PR, verdict and rule so they can be checked by hand against GitHub.
+// Run it locally; it is not part of CI, so no public log ever carries another project's results.
 //   GITHUB_TOKEN=… node scripts/phase0.mjs [workdir]
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -20,7 +21,7 @@ console.log(`first run: ${Math.round(performance.now() - started)} ms, mode ${re
 const again = performance.now();
 await analyze({ cwd: dir, env: { ...process.env, NEVERREAD_CACHE: cache } });
 console.log(`cached re-run: ${Math.round(performance.now() - again)} ms`);
-console.log(`unread ${report.share.unread}, agent ${report.share.agent}, agent+read ${report.share.agentRead}, unknown ${report.share.unknown}`);
+// The repository's unread score is deliberately not printed: per the PRD's ethics, this check covers correctness and speed only.
 
 // 20 agent-written lines, evenly spaced over the files that have them.
 const head = execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();

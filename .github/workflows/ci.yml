@@ -28,18 +28,3 @@ jobs:
       - name: Run the documented examples
         shell: bash
         run: bash scripts/examples.sh
-
-  phase0:
-    # Blame → commit → PR → reviews on a real repository, printed for hand-checking.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: node scripts/phase0.mjs "$RUNNER_TEMP/claude-code-action"
-        env:
-          # Read-only: reads public pull requests of anthropics/claude-code-action.
-          GITHUB_TOKEN: ${{ github.token }}
