@@ -21,6 +21,12 @@ neverread: acme/api, 350 lines, 5 pull requests analyzed
 
 <sub>Real output on the test suite's labeled fixture repository.</sub>
 
+<p align="center">
+  <img src="docs/images/card.png" width="49%" alt="Share card: 30% of this repo has never been read by a human, 64% agent-written">
+  <img src="docs/images/report.png" width="49%" alt="HTML report: a treemap of files colored by unread share">
+</p>
+<p align="center"><sub>The share card (<code>--card</code>, repository name hidden by default) and the offline HTML report (<code>--html</code>), from the same fixture.</sub></p>
+
 ```bash
 npm install -g neverread     # Node 22.18+; or run once with: npx neverread
 GITHUB_TOKEN=… neverread
