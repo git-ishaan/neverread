@@ -3,7 +3,7 @@
 ## 1. Install and requirements
 
 - Node.js 22.18 or newer, and git.
-- `npm install -g github:git-ishaan/neverread` (until the first npm release; then `npx neverread`).
+- `npm install -g neverread`, or run it once with `npx neverread`.
 - For review evidence: a GitHub remote named `origin` (or `upstream`) and `GITHUB_TOKEN` or `GH_TOKEN` with read access to the repository's pull requests. Any token with read access works, for example `GITHUB_TOKEN=$(gh auth token)`. GitHub's GraphQL API needs a token even for public repositories.
 
 ## 2. Quick start
@@ -99,7 +99,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npx github:git-ishaan/neverread --html --badge --plain
+      - run: npx neverread --html --badge --plain
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4

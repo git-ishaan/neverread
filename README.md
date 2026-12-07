@@ -22,7 +22,7 @@ neverread: acme/api, 350 lines, 5 pull requests analyzed
 <sub>Real output on the test suite's labeled fixture repository.</sub>
 
 ```bash
-npm install -g github:git-ishaan/neverread     # Node 22.18+; `npx neverread` once it's on npm
+npm install -g neverread     # Node 22.18+; or run once with: npx neverread
 GITHUB_TOKEN=… neverread
 ```
 
