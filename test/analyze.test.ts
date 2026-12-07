@@ -6,6 +6,7 @@ import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { analyze } from "../src/analyze.js";
+import { ownedByReader, ownersOf, parseCodeowners } from "../src/codeowners.js";
 import type { Report } from "../src/model.js";
 import { CLAUDE, cleanup, type FakeGraphQL, fakeGraphQL, lines, Repo, run, tempDir } from "./helpers.js";
 
@@ -226,5 +227,75 @@ describe("what gets analyzed", () => {
     const r = await run([], repo.dir, { NEVERREAD_CACHE: ":memory:" });
     assert.equal(r.code, 2);
     assert.match(r.stderr, /Unknown key "readingSped" in \.neverread\.yml/);
+  });
+});
+
+describe("incremental blame", () => {
+  it("re-blames only files touched since the last run, with results identical to a cold run", async () => {
+    const repo = new Repo(undefined, null);
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 6; i++) files[`src/f${i}.ts`] = lines(`f${i}_`, 8);
+    repo.commit(`Add files\n\n${CLAUDE}`, files, "2026-01-01T00:00:00Z");
+    const cache = join(tempDir(), "cache.db");
+    const env = { NEVERREAD_CACHE: cache };
+    await analyze({ cwd: repo.dir, env });
+
+    // A change and its revert: equal content at both ends, but the blame moves to the revert.
+    const original = files["src/f1.ts"] as string;
+    repo.commit("Edit f1", { "src/f1.ts": `${original}export const extra = 1;\n` }, "2026-01-02T00:00:00Z");
+    repo.commit("Revert f1", { "src/f1.ts": original }, "2026-01-03T00:00:00Z");
+    // A side branch merged with --no-ff, touching f2.
+    repo.git("checkout", "-q", "-b", "side");
+    repo.commit(`Agent edit\n\n${CLAUDE}`, { "src/f2.ts": lines("g", 4) }, "2026-01-04T00:00:00Z");
+    repo.git("checkout", "-q", "main");
+    repo.gitEnv({ GIT_AUTHOR_DATE: "2026-01-05T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-05T00:00:00Z" }, "merge", "-q", "--no-ff", "-m", "Merge side", "side");
+
+    const messages: string[] = [];
+    const warm = await analyze({ cwd: repo.dir, env, onProgress: (m) => messages.push(m) });
+    assert.ok(messages.includes(`reused blame for 4 of 6 files from ${repo.git("rev-list", "--max-parents=0", "HEAD").slice(0, 7)}`), messages.join("\n"));
+    const cold = await analyze({ cwd: repo.dir, env: { NEVERREAD_CACHE: ":memory:" } });
+    assert.deepEqual(warm.files, cold.files);
+    assert.deepEqual(warm.totals, cold.totals);
+  });
+});
+
+describe("CODEOWNERS strict mode", () => {
+  it("parses CODEOWNERS like GitHub: last match wins, folders, anchors, rules without owners", () => {
+    const rules = parseCodeowners("# owners\n*  @lead\n/docs/ @writer # inline comment\nsrc/billing/ @carol @acme/pay\n*.md\napps/*/config.ts dev@example.com\n");
+    assert.deepEqual(ownersOf(rules, "src/app.ts"), ["@lead"]);
+    assert.deepEqual(ownersOf(rules, "src/billing/refund.ts"), ["@carol", "@acme/pay"]);
+    assert.deepEqual(ownersOf(rules, "docs/guide.txt"), ["@writer"]);
+    assert.deepEqual(ownersOf(rules, "docs/guide.md"), [], "*.md with no owners comes last and wins");
+    assert.deepEqual(ownersOf(rules, "apps/web/config.ts"), ["dev@example.com"]);
+    assert.ok(ownedByReader(["@Carol"], ["carol"], {}));
+    assert.ok(ownedByReader(["@acme/pay"], ["bob"], { "@acme/pay": ["@bob"] }));
+    assert.ok(!ownedByReader(["@acme/pay"], ["bob"], {}));
+    assert.ok(!ownedByReader(["dev@example.com"], ["dev"], {}));
+  });
+
+  it("counts a read pull request only on files one of its readers owns", async () => {
+    const api = await fakeGraphQL();
+    try {
+      const repo = labeledRepo(api);
+      repo.commit("Add owners", { ".github/CODEOWNERS": "*  @lead\nsrc/billing/ @carol\nsrc/feature1.ts @acme/core\n" }, "2026-01-02T00:00:00Z");
+      const env = { GITHUB_TOKEN: "test-token", GITHUB_GRAPHQL_URL: api.url, NEVERREAD_CACHE: join(tempDir(), "cache.db") };
+      const normal = await analyze({ cwd: repo.dir, env });
+      assert.equal(normal.totals.unreadLines, 105, "strict mode is off by default");
+
+      const strict = await analyze({ cwd: repo.dir, env, codeowners: true });
+      const file = (p: string) => strict.files.find((f) => f.path === p);
+      assert.equal(file("src/billing/refund.ts")?.readLines, 60, "carol owns billing and approved after 10 minutes");
+      assert.equal(file("src/feature5.ts")?.unreadLines, 20);
+      assert.equal(file("src/feature5.ts")?.reason, "read, but not by a code owner (@lead)");
+      assert.equal(file("src/feature1.ts")?.unreadLines, 40, "alice isn't known to be in @acme/core");
+      assert.ok(strict.notes.some((n) => n.includes("@acme/core") && n.includes("teams")));
+      assert.deepEqual(strict.prs.find((p) => p.number === 1)?.readers, ["alice"]);
+
+      repo.commit("Teams", { ".neverread.yml": "codeowners: true\nteams:\n  \"@acme/core\": [alice]\n" }, "2026-01-03T00:00:00Z");
+      const withTeams = await analyze({ cwd: repo.dir, env });
+      assert.equal(withTeams.files.find((f) => f.path === "src/feature1.ts")?.readLines, 40, "alice is in @acme/core per .neverread.yml");
+    } finally {
+      await api.close();
+    }
   });
 });

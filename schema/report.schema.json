@@ -62,7 +62,7 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["number", "title", "url", "status", "rule", "changedLines", "humanReviews", "botReviewers", "approvalAfterSeconds", "mergedAt"],
+        "required": ["number", "title", "url", "status", "rule", "changedLines", "humanReviews", "botReviewers", "readers", "approvalAfterSeconds", "mergedAt"],
         "additionalProperties": false,
         "properties": {
           "number": { "type": "integer" },
@@ -73,6 +73,7 @@
           "changedLines": { "type": "integer", "minimum": 0 },
           "humanReviews": { "type": "integer", "minimum": 0 },
           "botReviewers": { "type": "array", "items": { "type": "string" } },
+          "readers": { "type": "array", "items": { "type": "string" }, "description": "Logins whose review made it read" },
           "approvalAfterSeconds": { "type": ["integer", "null"] },
           "mergedAt": { "type": ["string", "null"] }
         }

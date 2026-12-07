@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { analyze, type AnalyzeOptions, trend } from "./analyze.js";
 import { head, repoRoot, userIdentity, filesAt } from "./git.js";
 import { UserError } from "./model.js";
+import { checkPullRequest, renderPr } from "./pr.js";
 import { addReads, READS_PATH } from "./reads.js";
 import { badge, card, html, renderQueue, renderText, renderTrend } from "./report.js";
 
@@ -16,6 +17,8 @@ Usage
   neverread queue            the 10 files to read first, with reading time
   neverread ack <file…>      record that you read these files (in .neverread/reads.json; commit it)
   neverread trend            unread share at the end of each of the last 12 weeks
+  neverread pr               pre-merge check: agent-written lines this pull request adds to sensitive paths,
+                             and whether a person has read them yet (for a pull_request workflow)
 
 Options
   --details        every risky file, every pull request with the rule that decided it, direct pushes
@@ -27,14 +30,19 @@ Options
   --out-dir <dir>  where those files go (default: current folder)
   --offline        don't contact GitHub: direct pushes and trailers only, labeled partial
   --refresh        ignore cached GitHub answers
+  --codeowners     strict mode: on files with CODEOWNERS owners, only an owner's review counts as read
   --weeks <n>      with trend: how many weeks (default 12)
+  --comment        with pr: post or update one comment on the pull request (needs pull-requests: write)
+  --fail           with pr: exit 1 while sensitive agent code is unread, to use it as a required check
+  --pr <n>         with pr: the pull request number (read from the Actions event when omitted)
+  --base <ref>     with pr: what it merges into (default: the event's base, else origin's default branch)
   --plain          no color or block characters
   --no-color       no color (NO_COLOR is respected too)
   -h, --help / -v, --version
 
 Review evidence needs GITHUB_TOKEN (or GH_TOKEN) with read access to the repository; without one, results
 are partial. Answers are cached in ~/.cache/neverread (NEVERREAD_CACHE to move it).
-Exit codes: 0 done, 2 usage or runtime error.`;
+Exit codes: 0 done, 1 neverread pr --fail found unread sensitive agent code, 2 usage or runtime error.`;
 
 const DEFINITION = 'Read = a person (not a bot, not the author) left a review comment, requested changes, approved after 60s per 100 lines (2 min minimum), or added commits by hand. Change it in .neverread.yml.';
 
@@ -64,7 +72,12 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
         "out-dir": { type: "string" },
         offline: { type: "boolean", default: false },
         refresh: { type: "boolean", default: false },
+        codeowners: { type: "boolean", default: false },
         weeks: { type: "string" },
+        comment: { type: "boolean", default: false },
+        fail: { type: "boolean", default: false },
+        pr: { type: "string" },
+        base: { type: "string" },
         plain: { type: "boolean", default: false },
         "no-color": { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
@@ -80,7 +93,7 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
   const [command, ...rest] = args.positionals;
   const color = io.isTTY && !v["no-color"] && !v.plain && !("NO_COLOR" in io.env);
   const progress = io.isTTY && !v.json ? (m: string) => io.stderr(`\x1b[2K\rneverread: ${m}`) : undefined;
-  const opts: AnalyzeOptions = { cwd: io.cwd, env: io.env, offline: v.offline, refresh: v.refresh, ...(io.fetch ? { fetch: io.fetch } : {}), ...(progress ? { onProgress: progress } : {}) };
+  const opts: AnalyzeOptions = { cwd: io.cwd, env: io.env, offline: v.offline, refresh: v.refresh, codeowners: v.codeowners, ...(io.fetch ? { fetch: io.fetch } : {}), ...(progress ? { onProgress: progress } : {}) };
   const clear = () => progress && io.stderr("\x1b[2K\r\x1b[1A");
 
   try {
@@ -102,6 +115,15 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
       io.stdout(`Agent-written lines now read: ${r.totals.ackedLines} by ack. Run neverread for the updated report.`);
       return 0;
     }
+    if (command === "pr") {
+      if (rest.length > 0) return usage(io, `Unexpected argument "${rest[0]}".`);
+      const pr = v.pr === undefined ? undefined : Number(v.pr);
+      if (pr !== undefined && (!Number.isInteger(pr) || pr < 1)) return usage(io, "--pr takes a pull request number.");
+      const r = await checkPullRequest({ ...opts, ...(pr ? { pr } : {}), ...(v.base ? { base: v.base } : {}), comment: v.comment });
+      clear();
+      io.stdout(v.json ? JSON.stringify({ version: VERSION, ...r }, null, 2) : renderPr(r));
+      return v.fail && r.warn ? 1 : 0;
+    }
     if (command === "trend") {
       if (rest.length > 0) return usage(io, `Unexpected argument "${rest[0]}".`);
       const weeks = v.weeks === undefined ? 12 : Number(v.weeks);
@@ -111,7 +133,7 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
       io.stdout(v.json ? JSON.stringify({ version: VERSION, ...t }, null, 2) : renderTrend(t.points, v.plain, t.partial));
       return 0;
     }
-    if (command !== undefined && command !== "queue") return usage(io, `Unknown command "${command}". Commands: queue, ack, trend.`);
+    if (command !== undefined && command !== "queue") return usage(io, `Unknown command "${command}". Commands: queue, ack, trend, pr.`);
     if (rest.length > 0) return usage(io, `Unexpected argument "${rest[0]}".`);
 
     const report = { ...(await analyze(opts)), version: VERSION };

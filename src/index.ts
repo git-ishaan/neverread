@@ -7,4 +7,6 @@ export { loadReads, addReads, READS_PATH, type ReadRecord } from "./reads.js";
 export { renderText, renderQueue, renderTrend, badge, card, html, type TextOptions } from "./report.js";
 export { Cache, defaultCachePath } from "./cache.js";
 export { blame } from "./git.js";
+export { checkPullRequest, renderPr, PR_MARKER, type PrOptions, type PrResult, type PrFile } from "./pr.js";
+export { parseCodeowners, ownersOf, ownedByReader, loadCodeowners } from "./codeowners.js";
 export * from "./model.js";

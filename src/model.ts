@@ -32,6 +32,8 @@ export interface PullEvidence {
   humanReviews: number;
   /** Review bots that reviewed it: listed, never counted as people (A4). */
   botReviewers: string[];
+  /** People whose review made it read (logins): commenters, change requesters, approvers after the dwell, hand commits. */
+  readers: string[];
   /** Seconds from ready-for-review to the first human approval, if any. */
   approvalAfterSeconds: number | null;
   mergedAt: string | null;

@@ -15,9 +15,13 @@ export interface Config {
   readingSpeed: number;
   /** Extra ignored paths (globs), on top of .neverreadignore and the defaults. */
   ignore: string[];
+  /** CODEOWNERS strict mode: on files with owners, only a review by an owner makes agent code read. */
+  codeowners: boolean;
+  /** Members of the @org/team owners in CODEOWNERS (logins), since team membership isn't fetched. */
+  teams: Record<string, string[]>;
 }
 
-export const DEFAULTS: Config = { approvalMinSeconds: 120, approvalSecondsPer100Lines: 60, bots: [], sensitive: [], readingSpeed: 200, ignore: [] };
+export const DEFAULTS: Config = { approvalMinSeconds: 120, approvalSecondsPer100Lines: 60, bots: [], sensitive: [], readingSpeed: 200, ignore: [], codeowners: false, teams: {} };
 
 /** Files never analyzed: lockfiles, generated and vendored code, build output, minified bundles, binaries by extension. */
 export const DEFAULT_IGNORE = [
@@ -43,7 +47,7 @@ export function loadConfig(root: string): Config {
   }
   if (raw === null || raw === undefined) return { ...DEFAULTS };
   if (typeof raw !== "object" || Array.isArray(raw)) throw new UserError(".neverread.yml should be a mapping, for example `readingSpeed: 200`.");
-  const config = { ...DEFAULTS };
+  const config: Config = { ...DEFAULTS, teams: {} };
   for (const [key, value] of Object.entries(raw)) {
     if (key === "read") {
       if (typeof value !== "object" || value === null) throw new UserError('"read" in .neverread.yml should contain approvalMinSeconds and/or approvalSecondsPer100Lines.');
@@ -53,7 +57,16 @@ export function loadConfig(root: string): Config {
       }
     } else if (key === "bots" || key === "sensitive" || key === "ignore") config[key] = strings(key, value);
     else if (key === "readingSpeed") config.readingSpeed = positive(key, value);
-    else throw new UserError(`Unknown key "${key}" in .neverread.yml. Supported: read, bots, sensitive, ignore, readingSpeed.`);
+    else if (key === "codeowners") {
+      if (typeof value !== "boolean") throw new UserError("codeowners in .neverread.yml should be true or false.");
+      config.codeowners = value;
+    } else if (key === "teams") {
+      if (typeof value !== "object" || value === null || Array.isArray(value)) throw new UserError('teams in .neverread.yml should map each team to its members, for example `"@acme/security": [alice, bob]`.');
+      for (const [team, members] of Object.entries(value)) {
+        if (!/^@[\w.-]+\/[\w.-]+$/.test(team)) throw new UserError(`teams in .neverread.yml: "${team}" isn't a team name like @org/team.`);
+        config.teams[team.toLowerCase()] = strings(`teams["${team}"]`, members);
+      }
+    } else throw new UserError(`Unknown key "${key}" in .neverread.yml. Supported: read, bots, sensitive, ignore, readingSpeed, codeowners, teams.`);
   }
   return config;
 }

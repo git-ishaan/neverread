@@ -1,7 +1,8 @@
 import { Cache, defaultCachePath } from "./cache.js";
 import { classify } from "./classify.js";
+import { loadCodeowners, ownedByReader, ownersOf } from "./codeowners.js";
 import { type Config, DEFAULT_IGNORE, globToRegExp, loadConfig, loadIgnore } from "./config.js";
-import { blame, churn, commitAt, commitDate, commits, defaultBranch, filesAt, head, prFromSubject, prsFromHistory, reachable, remoteUrl, repoRoot } from "./git.js";
+import { blame, churn, commitAt, commitDate, commits, defaultBranch, filesAt, head, isAncestor, prFromSubject, prsFromHistory, reachable, remoteUrl, repoRoot, touchedBetween } from "./git.js";
 import { GitHub, HostError, parseRemote, type RawPull } from "./github.js";
 import type { CommitInfo, FileScore, PullEvidence, QueueItem, Report, TrendPoint } from "./model.js";
 import { loadReads } from "./reads.js";
@@ -14,6 +15,8 @@ export interface AnalyzeOptions {
   offline?: boolean;
   /** Ignore cached GitHub answers. */
   refresh?: boolean;
+  /** CODEOWNERS strict mode, on top of `codeowners: true` in .neverread.yml. */
+  codeowners?: boolean;
   cache?: string;
   fetch?: typeof fetch;
   onProgress?: (message: string) => void;
@@ -25,9 +28,14 @@ const SENSITIVE_WEIGHT = 3;
 const BLAME_CONCURRENCY = 8;
 
 /** Unread reasons, most serious first: the one shown for a file. */
-const SEVERITY = [/^direct push/, /^merged without review/, /^reviewed by bots only/, /^approved after/, /./];
+const SEVERITY = [/^direct push/, /^merged without review/, /^reviewed by bots only/, /^approved after/, /^read, but not by a code owner/, /./];
 
-interface Context {
+/** The sensitive-path pattern a file matches (.neverread.yml's `sensitive` first, then the built-in list), or null. */
+export function sensitiveOf(file: string, cfg: Config): string | null {
+  return cfg.sensitive.map(globToRegExp).find((re) => re.test(file))?.source ?? SENSITIVE.exec(file)?.[1]?.toLowerCase() ?? null;
+}
+
+export interface Context {
   root: string;
   cfg: Config;
   cache: Cache;
@@ -38,9 +46,9 @@ interface Context {
   onProgress: (m: string) => void;
 }
 
-function open(opts: AnalyzeOptions): Context {
+export function openContext(opts: AnalyzeOptions): Context {
   const root = repoRoot(opts.cwd);
-  const remote = parseRemote(remoteUrl(root), opts.env.GITHUB_GRAPHQL_URL);
+  const remote = parseRemote(remoteUrl(root), opts.env.GITHUB_GRAPHQL_URL, opts.env.GITHUB_API_URL);
   const token = opts.env.GITHUB_TOKEN || opts.env.GH_TOKEN || undefined;
   const cache = new Cache(opts.cache ?? defaultCachePath(opts.env));
   const repo = remote ? `${remote.owner}/${remote.name}` : null;
@@ -49,11 +57,13 @@ function open(opts: AnalyzeOptions): Context {
   else if (!remote) offlineReason = "no GitHub remote (origin)";
   else if (!token) offlineReason = "no GITHUB_TOKEN (or GH_TOKEN) set";
   if (repo && opts.refresh) cache.clearRepo(repo);
-  return { root, cfg: loadConfig(root), cache, repo, gh: offlineReason || !remote || !token ? undefined : new GitHub(remote, token, opts.fetch), notes: [], offlineReason, onProgress: opts.onProgress ?? (() => {}) };
+  const cfg = loadConfig(root);
+  if (opts.codeowners) cfg.codeowners = true;
+  return { root, cfg, cache, repo, gh: offlineReason || !remote || !token ? undefined : new GitHub(remote, token, opts.fetch), notes: [], offlineReason, onProgress: opts.onProgress ?? (() => {}) };
 }
 
 export async function analyze(opts: AnalyzeOptions): Promise<Report> {
-  const ctx = open(opts);
+  const ctx = openContext(opts);
   try {
     return await snapshot(ctx, head(ctx.root), { queue: true });
   } finally {
@@ -63,7 +73,7 @@ export async function analyze(opts: AnalyzeOptions): Promise<Report> {
 
 /** Unread share at the end of each of the last `weeks` weeks, from history (cached PR answers are reused). */
 export async function trend(opts: AnalyzeOptions, weeks = 12): Promise<{ points: TrendPoint[]; partial: boolean; notes: string[] }> {
-  const ctx = open(opts);
+  const ctx = openContext(opts);
   try {
     const tip = head(ctx.root);
     const end = commitDate(ctx.root, tip);
@@ -90,14 +100,21 @@ async function snapshot(ctx: Context, rev: string, opts: { queue: boolean }): Pr
   const ignore = [...DEFAULT_IGNORE, ...loadIgnore(root), ...cfg.ignore].map(globToRegExp);
   const files = filesAt(root, rev).filter((f) => !ignore.some((re) => re.test(f)));
 
-  // 1. Blame every file (cached by commit, so an unchanged HEAD costs nothing the second time).
+  // 1. Blame every file. Cached by commit, so an unchanged HEAD costs nothing the second time; on a new commit,
+  //    files no commit since an earlier fully blamed commit touched reuse that blame, so only changed files run git blame.
   const blamed = new Map<string, string[]>();
-  const queue = [...files];
+  const base = blameBase(ctx, rev);
+  const reused: [string, string[]][] = [];
+  let next = 0;
   let done = 0;
   await Promise.all(
     Array.from({ length: BLAME_CONCURRENCY }, async () => {
-      for (let f = queue.shift(); f !== undefined; f = queue.shift()) {
+      for (let f = files[next++]; f !== undefined; f = files[next++]) {
         let shas = cache.blame(root, rev, f);
+        if (!shas && base && !base.touched.has(f)) {
+          shas = cache.blame(root, base.rev, f);
+          if (shas) reused.push([f, shas]);
+        }
         if (!shas) {
           shas = await blame(root, rev, f);
           cache.setBlame(root, rev, f, shas);
@@ -107,6 +124,11 @@ async function snapshot(ctx: Context, rev: string, opts: { queue: boolean }): Pr
       }
     }),
   );
+  cache.transaction(() => {
+    for (const [f, shas] of reused) cache.setBlame(root, rev, f, shas);
+    cache.markBlamed(root, rev);
+  });
+  if (base) ctx.onProgress(`reused blame for ${reused.length} of ${files.length} files from ${base.rev.slice(0, 7)}`);
 
   // 2. Who wrote each commit.
   const shas = [...new Set([...blamed.values()].flat())];
@@ -155,10 +177,15 @@ async function snapshot(ctx: Context, rev: string, opts: { queue: boolean }): Pr
       return reach.get(r.commit)?.has(sha) ?? false;
     });
 
-  // 5. Lines → files.
+  // 5. Lines → files. In CODEOWNERS strict mode, a read pull request only counts on files one of its readers owns.
+  const codeowners = cfg.codeowners ? loadCodeowners(root, rev) : null;
+  if (cfg.codeowners && !codeowners) ctx.notes.push("CODEOWNERS strict mode is on, but there's no CODEOWNERS file at this commit; the normal read rules apply.");
+  if (codeowners) {
+    const teams = [...new Set(codeowners.rules.flatMap((r) => r.owners).filter((o) => o.startsWith("@") && o.includes("/") && !cfg.teams[o.toLowerCase()]))];
+    if (teams.length > 0) ctx.notes.push(`CODEOWNERS strict mode: list the members of ${teams.join(", ")} under teams in .neverread.yml; until then their reviews don't count as an owner's.`);
+  }
   const branch = defaultBranch(root);
   const changes = churn(root, rev);
-  const sensitivePatterns = cfg.sensitive.map(globToRegExp);
   const scores: FileScore[] = [];
   const direct = new Map<string, number>();
   let unknownSeen = false;
@@ -185,13 +212,18 @@ async function snapshot(ctx: Context, rev: string, opts: { queue: boolean }): Pr
       } else if (!e) {
         s.unknownLines++;
         unknownSeen = true;
-      } else if (e.status === "read") s.readLines++;
-      else {
+      } else if (e.status === "read") {
+        const owners = codeowners ? ownersOf(codeowners.rules, file) : [];
+        if (owners.length > 0 && !ownedByReader(owners, e.readers, cfg.teams)) {
+          s.unreadLines++;
+          reasons.push(`read, but not by a code owner (${owners.join(" ")})`);
+        } else s.readLines++;
+      } else {
         s.unreadLines++;
         reasons.push(e.rule);
       }
     }
-    s.sensitive = sensitivePatterns.find((re) => re.test(file))?.source ?? SENSITIVE.exec(file)?.[1]?.toLowerCase() ?? null;
+    s.sensitive = sensitiveOf(file, cfg);
     s.risk = Math.round(s.unreadLines * (s.sensitive ? SENSITIVE_WEIGHT : 1) * (1 + Math.min(s.churn, 10) / 10));
     s.reason = reasons.length === 0 ? null : (SEVERITY.map((re) => reasons.find((r) => re.test(r))).find(Boolean) ?? null);
     s.prs.sort((a, b) => a - b);
@@ -226,6 +258,15 @@ async function snapshot(ctx: Context, rev: string, opts: { queue: boolean }): Pr
     notes: [...new Set(ctx.notes)],
     durationMs: Math.round(performance.now() - started),
   };
+}
+
+/** The most recent fully blamed commit that `rev` descends from, and the files touched since; undefined when none. */
+function blameBase(ctx: Context, rev: string): { rev: string; touched: Set<string> } | undefined {
+  for (const prev of ctx.cache.blamedRevs(ctx.root, 5)) {
+    if (prev === rev) return undefined;
+    if (isAncestor(ctx.root, prev, rev)) return { rev: prev, touched: touchedBetween(ctx.root, prev, rev) };
+  }
+  return undefined;
 }
 
 async function resolveOnline(ctx: Context, agentShas: string[], info: Map<string, CommitInfo>, evidence: Map<number, PullEvidence>): Promise<void> {

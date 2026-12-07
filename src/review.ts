@@ -21,13 +21,19 @@ export function evaluate(p: RawPull, cfg: Config): PullEvidence {
   const readyAt = Date.parse(p.readyAt ?? p.createdAt);
   const approvals = humanReviews.filter((r) => r.state === "APPROVED" && r.submittedAt).map((r) => (Date.parse(r.submittedAt as string) - readyAt) / 1000).sort((a, b) => a - b);
   const needed = requiredDwell(changedLines, cfg);
-  const base = { number: p.number, title: p.title, url: p.url, changedLines, humanReviews: humanReviews.length, botReviewers, approvalAfterSeconds: approvals[0] === undefined ? null : Math.round(approvals[0]), mergedAt: p.mergedAt };
+  const handWritten = p.commits.find((c) => !classify(c) && !/\[bot\]/i.test(c.authorName) && !(c.login ?? "").endsWith("[bot]"));
+  // Everyone whose action alone would make it read: CODEOWNERS strict mode checks whether one of them owns a file.
+  const readers = [
+    ...p.commenters.filter((c) => person(c.login, c.type)).map((c) => c.login),
+    ...humanReviews.filter((r) => r.state === "CHANGES_REQUESTED" || (r.state === "APPROVED" && r.submittedAt && (Date.parse(r.submittedAt) - readyAt) / 1000 >= needed)).map((r) => r.login),
+    ...p.commits.filter((c) => c === handWritten && c.login).map((c) => c.login as string),
+  ];
+  const base = { number: p.number, title: p.title, url: p.url, changedLines, humanReviews: humanReviews.length, botReviewers, readers: [...new Set(readers)].sort(), approvalAfterSeconds: approvals[0] === undefined ? null : Math.round(approvals[0]), mergedAt: p.mergedAt };
 
   if (p.commenters.some((c) => person(c.login, c.type))) return { ...base, status: "read", rule: "review comments by a person" };
   if (humanReviews.some((r) => r.state === "CHANGES_REQUESTED")) return { ...base, status: "read", rule: "changes requested by a person" };
   const slowEnough = approvals.find((s) => s >= needed);
   if (slowEnough !== undefined) return { ...base, status: "read", rule: `approved by a person after ${duration(slowEnough)} (needs ${duration(needed)})` };
-  const handWritten = p.commits.find((c) => !classify(c) && !/\[bot\]/i.test(c.authorName) && !(c.login ?? "").endsWith("[bot]"));
   if (handWritten) return { ...base, status: "read", rule: "a person added commits by hand" };
 
   // Unread: say which way it came closest, so the reason is useful.

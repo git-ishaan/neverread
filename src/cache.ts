@@ -40,6 +40,7 @@ export class Cache {
       CREATE TABLE IF NOT EXISTS commit_pr (repo TEXT NOT NULL, sha TEXT NOT NULL, pr INTEGER, PRIMARY KEY (repo, sha));
       CREATE TABLE IF NOT EXISTS pull (repo TEXT NOT NULL, number INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (repo, number));
       CREATE TABLE IF NOT EXISTS blame (root TEXT NOT NULL, rev TEXT NOT NULL, path TEXT NOT NULL, shas TEXT NOT NULL, PRIMARY KEY (root, rev, path));
+      CREATE TABLE IF NOT EXISTS blamed (root TEXT NOT NULL, rev TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (root, rev));
     `);
   }
 
@@ -69,6 +70,16 @@ export class Cache {
 
   setBlame(root: string, rev: string, path: string, shas: string[]): void {
     this.db.prepare("INSERT OR REPLACE INTO blame (root, rev, path, shas) VALUES (?, ?, ?, ?)").run(root, rev, path, shas.join(","));
+  }
+
+  /** Record that every file at `rev` is blamed in the cache, so later commits can reuse it. */
+  markBlamed(root: string, rev: string): void {
+    this.db.prepare("INSERT OR REPLACE INTO blamed (root, rev, at) VALUES (?, ?, ?)").run(root, rev, Date.now());
+  }
+
+  /** Commits whose blame is complete in the cache, most recent first. */
+  blamedRevs(root: string, limit: number): string[] {
+    return (this.db.prepare("SELECT rev FROM blamed WHERE root = ? ORDER BY at DESC, rowid DESC LIMIT ?").all(root, limit) as { rev: string }[]).map((r) => r.rev);
   }
 
   /** Forget a repository's host answers (--refresh). Blame is keyed by commit and stays valid. */

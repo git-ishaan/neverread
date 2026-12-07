@@ -70,6 +70,58 @@ export async function blame(root: string, rev: string, file: string): Promise<st
   return shas;
 }
 
+/** A file's content at `rev`, or undefined when it doesn't exist there. */
+export function showFile(root: string, rev: string, path: string): string | undefined {
+  try {
+    return git(root, ["show", `${rev}:${path}`]);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The best common ancestor of two commits, or undefined (unrelated histories, or a commit isn't fetched). */
+export function mergeBase(root: string, a: string, b: string): string | undefined {
+  return tryGit(root, ["merge-base", a, b]) || undefined;
+}
+
+/** Commits in `from..to`. */
+export function commitsBetween(root: string, from: string, to: string): string[] {
+  return git(root, ["rev-list", `${from}..${to}`]).split("\n").filter(Boolean);
+}
+
+/** Paths that differ between two commits (renames as add + delete). */
+export function changedBetween(root: string, from: string, to: string): string[] {
+  return git(root, ["diff", "--name-only", "--no-renames", from, to]).split("\n").filter(Boolean);
+}
+
+/** The full sha of a revision, or undefined when it isn't in the local repository. */
+export function resolveRev(root: string, rev: string): string | undefined {
+  return tryGit(root, ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`]) || undefined;
+}
+
+/** Whether `ancestor` is reachable from `rev` (or is it). */
+export function isAncestor(root: string, ancestor: string, rev: string): boolean {
+  try {
+    git(root, ["merge-base", "--is-ancestor", ancestor, rev]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Every path a commit in `from..to` touched (merges compared with each parent), plus the endpoint diff. A file
+ * outside this set has the same content and the same history at both commits, so its blame can't differ.
+ * Comparing only the endpoints isn't enough: a change and its revert leave the content equal but move the blame.
+ */
+export function touchedBetween(root: string, from: string, to: string): Set<string> {
+  const out = new Set<string>();
+  for (const args of [["log", "--format=", "--name-only", "--no-renames", "-m", `${from}..${to}`], ["diff", "--name-only", "--no-renames", from, to]]) {
+    for (const line of git(root, args).split("\n")) if (line) out.add(line);
+  }
+  return out;
+}
+
 interface RawCommit {
   sha: string;
   date: string;

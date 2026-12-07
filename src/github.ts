@@ -3,6 +3,8 @@ export interface Remote {
   name: string;
   /** GraphQL endpoint. */
   graphql: string;
+  /** REST API base, for pull request comments. */
+  api: string;
 }
 
 export class HostError extends Error {
@@ -10,14 +12,15 @@ export class HostError extends Error {
 }
 
 /** github.com and GitHub Enterprise remotes, in https, ssh and scp-like forms. */
-export function parseRemote(url: string | undefined, graphqlOverride?: string): Remote | undefined {
+export function parseRemote(url: string | undefined, graphqlOverride?: string, apiOverride?: string): Remote | undefined {
   if (!url) return undefined;
   const m = /^(?:(?:git\+)?(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/|[^@/]+@([^:]+):)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(url.trim());
   if (!m) return undefined;
   const host = (m[1] ?? m[2] ?? "").toLowerCase();
   if (!host.includes("github")) return undefined;
   const graphql = graphqlOverride ?? (host === "github.com" ? "https://api.github.com/graphql" : `https://${host}/api/graphql`);
-  return { owner: m[3] as string, name: m[4] as string, graphql };
+  const api = (apiOverride ?? (host === "github.com" ? "https://api.github.com" : `https://${host}/api/v3`)).replace(/\/$/, "");
+  return { owner: m[3] as string, name: m[4] as string, graphql, api };
 }
 
 /** What neverread needs from one pull request, as fetched (and cached). */
@@ -74,6 +77,50 @@ export class GitHub {
     const fatal = (body.errors ?? []).filter((e) => e.type !== "NOT_FOUND");
     if (!body.data || fatal.length > 0) throw new HostError(`GitHub GraphQL error: ${(fatal[0] ?? body.errors?.[0])?.message ?? "no data"}`);
     return body.data;
+  }
+
+  private async rest<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown): Promise<T> {
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${this.remote.api}${path}`, {
+        method,
+        headers: { authorization: `Bearer ${this.token}`, accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "neverread (+https://github.com/git-ishaan/neverread)" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(60_000),
+      });
+    } catch (err) {
+      throw new HostError(`couldn't reach GitHub (${(err as Error).message})`);
+    }
+    if (res.status === 401) throw new HostError("GitHub rejected the token (401). Check GITHUB_TOKEN");
+    if (res.status === 403) throw new HostError("GitHub refused (403). Commenting needs `permissions: pull-requests: write`; forks get a read-only token");
+    if (!res.ok) throw new HostError(`GitHub answered ${res.status} to ${method} ${path}`);
+    return (await res.json()) as T;
+  }
+
+  /**
+   * Creates or edits neverread's comment on a pull request: the one containing `marker`, so re-runs update it
+   * instead of piling up. Returns what happened.
+   */
+  async upsertComment(number: number, marker: string, body: string): Promise<"created" | "updated" | "unchanged"> {
+    const base = `/repos/${this.remote.owner}/${this.remote.name}/issues`;
+    const existing = await this.findComment(number, marker);
+    if (!existing) {
+      await this.rest("POST", `${base}/${number}/comments`, { body });
+      return "created";
+    }
+    if (existing.body === body) return "unchanged";
+    await this.rest("PATCH", `${base}/comments/${existing.id}`, { body });
+    return "updated";
+  }
+
+  /** neverread's existing comment on a pull request (the one containing `marker`), if any. */
+  async findComment(number: number, marker: string): Promise<{ id: number; body: string } | undefined> {
+    for (let page = 1; page <= 10; page++) {
+      const batch = await this.rest<{ id: number; body: string }[]>("GET", `/repos/${this.remote.owner}/${this.remote.name}/issues/${number}/comments?per_page=100&page=${page}`);
+      const found = batch.find((c) => c.body?.includes(marker));
+      if (found || batch.length < 100) return found;
+    }
+    return undefined;
   }
 
   /** The merged pull request each commit arrived in (squash, merge and rebase merges alike), or null. */

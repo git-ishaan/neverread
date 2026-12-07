@@ -64,6 +64,9 @@ export interface FakePull {
 
 export interface FakeGraphQL {
   url: string;
+  /** REST base (GITHUB_API_URL) for pull request comments. */
+  restUrl: string;
+  comments: Map<number, { id: number; body: string }[]>;
   requests: string[];
   commitPrs: Map<string, number>;
   pulls: Map<number, FakePull>;
@@ -72,11 +75,33 @@ export interface FakeGraphQL {
 
 /** Answers the batched queries neverread sends: commit → associatedPullRequests, and pullRequest(number). */
 export async function fakeGraphQL(): Promise<FakeGraphQL> {
-  const api: FakeGraphQL = { url: "", requests: [], commitPrs: new Map(), pulls: new Map(), close: async () => {} };
+  const api: FakeGraphQL = { url: "", restUrl: "", comments: new Map(), requests: [], commitPrs: new Map(), pulls: new Map(), close: async () => {} };
+  let nextId = 1;
   const server: Server = createServer((req, res) => {
     let raw = "";
     req.on("data", (c) => (raw += c));
     req.on("end", () => {
+      const send = (status: number, body: unknown) => {
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify(body));
+      };
+      const url = req.url ?? "";
+      const list = /^\/rest\/repos\/acme\/api\/issues\/(\d+)\/comments/.exec(url);
+      if (list) {
+        const n = Number(list[1]);
+        const items = api.comments.get(n) ?? [];
+        if (req.method === "GET") return send(200, items);
+        const item = { id: nextId++, body: (JSON.parse(raw) as { body: string }).body };
+        api.comments.set(n, [...items, item]);
+        return send(201, item);
+      }
+      const edit = /^\/rest\/repos\/acme\/api\/issues\/comments\/(\d+)$/.exec(url);
+      if (edit && req.method === "PATCH") {
+        const item = [...api.comments.values()].flat().find((c) => c.id === Number(edit[1]));
+        if (!item) return send(404, {});
+        item.body = (JSON.parse(raw) as { body: string }).body;
+        return send(200, item);
+      }
       const query = (JSON.parse(raw) as { query: string }).query;
       api.requests.push(query);
       const repository: Record<string, unknown> = {};
@@ -110,6 +135,7 @@ export async function fakeGraphQL(): Promise<FakeGraphQL> {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   api.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/graphql`;
+  api.restUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/rest`;
   api.close = () => new Promise((resolve) => server.close(() => resolve()));
   return api;
 }
